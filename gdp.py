@@ -2,7 +2,6 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import country_converter as coco
 import requests
 from io import StringIO
 
@@ -10,6 +9,7 @@ st.set_page_config(page_title="GDP by Country", layout="wide")
 
 st.title("GDP by Region and Country")
 st.write("Explore GDP estimates from the IMF, World Bank, and United Nations.")
+
 
 # Load GDP data from Wikipedia
 @st.cache_data(ttl=3600)
@@ -22,7 +22,7 @@ def load_gdp_data():
 
     tables = pd.read_html(StringIO(response.text))
 
-    # Find the table containing GDP estimates from all three sources
+    # Find the table containing all three GDP sources
     table = next(
         table for table in tables
         if any("IMF" in str(col) for col in table.columns)
@@ -50,61 +50,24 @@ def load_gdp_data():
             errors="coerce"
         )
 
-    # Assign countries to regions
-    
     # Match countries to regions using the saved mapping
-    region_map = pd.read_csv("gdp_data.csv")[
-        ["Country", "Region"]
-    ].drop_duplicates(subset="Country")
+    region_map = (
+        pd.read_csv("gdp_data.csv")[["Country", "Region"]]
+        .drop_duplicates(subset="Country")
+    )
 
     df = df.merge(region_map, on="Country", how="left")
     df = df.dropna(subset=["Region"]).copy()
 
-
     return df
 
 
-
-
-# Load live data, or use the saved Wikipedia dataset
-
-# Load live Wikipedia data or use the saved dataset
+# Load live data or use the saved dataset
 try:
     gdp_df = load_gdp_data()
-except Exception:
+except (requests.RequestException, ValueError, StopIteration) as e:
+    st.warning("Live Wikipedia data is unavailable. Using saved GDP data.")
     gdp_df = pd.read_csv("gdp_data.csv")
-    st.caption("Using saved Wikipedia GDP data.")
-
-except Exception:
-    gdp_df = pd.read_csv("gdp_data.csv")
-
-    gdp_df["Region"] = coco.convert(
-        names=gdp_df["Country"].tolist(),
-        to="continent",
-        not_found="Not found"
-    )
-
-    gdp_df = gdp_df[
-        gdp_df["Region"] != "Not found"
-    ].copy()
-
-    st.caption("Using a saved snapshot of Wikipedia GDP data.")
-
-
-    if uploaded_file is None:
-        st.stop()
-
-    gdp_df = pd.read_csv(uploaded_file)
-
-    # Match countries to geographic regions
-    gdp_df["Region"] = coco.convert(
-        names=gdp_df["Country"].tolist(),
-        to="continent",
-        not_found="Not found"
-    )
-
-    gdp_df = gdp_df[gdp_df["Region"] != "Not found"].copy()
-
 
 # Select GDP data source
 source = st.selectbox(
@@ -112,10 +75,10 @@ source = st.selectbox(
     ["IMF", "World Bank", "United Nations"]
 )
 
-# Filter valid GDP values for the selected source
+# Filter valid GDP values
 plot_df = gdp_df.dropna(subset=[source]).copy()
 
-# Create the interactive stacked bar chart
+# Create interactive stacked bar chart
 fig = px.bar(
     plot_df,
     x="Region",
