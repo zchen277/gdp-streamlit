@@ -63,19 +63,25 @@ def load_gdp_data():
 
 
 
+
+# Load live data, or use the saved Wikipedia dataset
 try:
     gdp_df = load_gdp_data()
-
 except Exception:
-    st.warning(
-        "Live Wikipedia data is unavailable in this browser. "
-        "Please upload the GDP CSV exported from Google Colab."
+    gdp_df = pd.read_csv("gdp_data.csv")
+
+    gdp_df["Region"] = coco.convert(
+        names=gdp_df["Country"].tolist(),
+        to="continent",
+        not_found="Not found"
     )
 
-    uploaded_file = st.file_uploader(
-        "Upload GDP data",
-        type=["csv"]
-    )
+    gdp_df = gdp_df[
+        gdp_df["Region"] != "Not found"
+    ].copy()
+
+    st.caption("Using a saved snapshot of Wikipedia GDP data.")
+
 
     if uploaded_file is None:
         st.stop()
