@@ -4,6 +4,10 @@ import pandas as pd
 import plotly.express as px
 import requests
 from io import StringIO
+from country_converter.country_converter import (
+    COUNTRY_DATA_FILE,
+    CountryConverter
+)
 
 st.set_page_config(page_title="GDP by Country", layout="wide")
 
@@ -11,23 +15,47 @@ st.title("GDP by Region and Country")
 st.write("Explore GDP estimates from the IMF, World Bank, and United Nations.")
 
 
-# Load GDP data from Wikipedia
+# Prepare country-to-region mapping using built-in package data
+@st.cache_resource
+def get_country_converter():
+    country_data = pd.read_csv(
+        COUNTRY_DATA_FILE,
+        sep="\t",
+        dtype=str,
+        keep_default_na=False
+    )
+
+    # Preserve country codes and avoid invalid regex values
+    country_data["obsolete"] = pd.to_numeric(
+        country_data["obsolete"],
+        errors="coerce"
+    )
+    country_data["ISO2"] = country_data["ISO2"].replace("", "(?!)")
+    country_data["regex"] = country_data["regex"].replace("", "(?!)")
+
+    return CountryConverter(country_data=country_data)
+
+
+# Scrape and clean GDP data from Wikipedia
 @st.cache_data(ttl=3600)
 def load_gdp_data():
     url = "https://en.wikipedia.org/wiki/List_of_countries_by_GDP_(nominal)"
-    headers = {"User-Agent": "Mozilla/5.0 (Educational Python Project)"}
 
-    response = requests.get(url, headers=headers, timeout=30)
+    response = requests.get(
+        url,
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=30
+    )
     response.raise_for_status()
 
     tables = pd.read_html(StringIO(response.text))
 
-    # Find the table containing all three GDP sources
+    # Find the country GDP table
     table = next(
         table for table in tables
-        if any("IMF" in str(col) for col in table.columns)
-        and any("World Bank" in str(col) for col in table.columns)
-        and any("United Nations" in str(col) for col in table.columns)
+        if any("IMF" in str(c) for c in table.columns)
+        and any("World Bank" in str(c) for c in table.columns)
+        and any("United Nations" in str(c) for c in table.columns)
     )
 
     df = table.iloc[:, :4].copy()
@@ -50,24 +78,28 @@ def load_gdp_data():
             errors="coerce"
         )
 
-    # Match countries to regions using the saved mapping
-    region_map = (
-        pd.read_csv("gdp_data.csv")[["Country", "Region"]]
-        .drop_duplicates(subset="Country")
+    # Assign countries to continents
+    converter = get_country_converter()
+
+    df["Region"] = converter.convert(
+        names=df["Country"].tolist(),
+        to="continent",
+        not_found="Not found"
     )
 
-    df = df.merge(region_map, on="Country", how="left")
-    df = df.dropna(subset=["Region"]).copy()
+    df = df[df["Region"] != "Not found"].copy()
 
     return df
 
 
-# Load live data or use the saved dataset
+# Load live Wikipedia data
 try:
     gdp_df = load_gdp_data()
-except (requests.RequestException, ValueError, StopIteration) as e:
-    st.warning("Live Wikipedia data is unavailable. Using saved GDP data.")
-    gdp_df = pd.read_csv("gdp_data.csv")
+except Exception as e:
+    st.error("Unable to load GDP data from Wikipedia.")
+    st.error(str(e))
+    st.stop()
+
 
 # Select GDP data source
 source = st.selectbox(
@@ -75,8 +107,10 @@ source = st.selectbox(
     ["IMF", "World Bank", "United Nations"]
 )
 
-# Filter valid GDP values
+# Keep countries with available data
 plot_df = gdp_df.dropna(subset=[source]).copy()
+
+st.caption(f"Displaying {len(plot_df)} countries and territories.")
 
 # Create interactive stacked bar chart
 fig = px.bar(
