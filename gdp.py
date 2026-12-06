@@ -67,8 +67,14 @@ def load_gdp_data():
 
 
 # Load live data, or use the saved Wikipedia dataset
+
+# Load live Wikipedia data or use the saved dataset
 try:
     gdp_df = load_gdp_data()
+except Exception:
+    gdp_df = pd.read_csv("gdp_data.csv")
+    st.caption("Using saved Wikipedia GDP data.")
+
 except Exception:
     gdp_df = pd.read_csv("gdp_data.csv")
 
