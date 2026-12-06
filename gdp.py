@@ -51,13 +51,15 @@ def load_gdp_data():
         )
 
     # Assign countries to regions
-    df["Region"] = coco.convert(
-        names=df["Country"].tolist(),
-        to="continent",
-        not_found="Not found"
-    )
+    
+    # Match countries to regions using the saved mapping
+    region_map = pd.read_csv("gdp_data.csv")[
+        ["Country", "Region"]
+    ].drop_duplicates(subset="Country")
 
-    df = df[df["Region"] != "Not found"].copy()
+    df = df.merge(region_map, on="Country", how="left")
+    df = df.dropna(subset=["Region"]).copy()
+
 
     return df
 
