@@ -1,0 +1,8 @@
+streamlit
+pandas
+plotly
+country_converter
+requests
+lxml
+beautifulsoup4
+html5lib
